@@ -179,6 +179,18 @@ class TestGetLiveConfig(unittest.TestCase):
         with self.fake(0, "port 22\n", "warn"):
             self.assertEqual(sa.get_live_config(), "port 22\n")
 
+    def test_runs_sshd_dash_T_capturing_text_output(self):
+        with self.fake(0, "port 22\n") as m:
+            sa.get_live_config()
+        m.assert_called_once_with(["sshd", "-T"], capture_output=True, text=True)
+
+    def test_missing_sshd_message(self):
+        with mock.patch.object(sa.subprocess, "run", side_effect=FileNotFoundError):
+            with self.assertRaises(RuntimeError) as c:
+                sa.get_live_config()
+        self.assertEqual(str(c.exception), "`sshd` not found on PATH -- --live needs the OpenSSH server installed "
+                                           "(try /usr/sbin in PATH, or run as root)")
+
 
 def _mpint(n):
     b = n.to_bytes((n.bit_length() + 8) // 8, "big")
