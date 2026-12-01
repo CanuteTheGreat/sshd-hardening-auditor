@@ -158,6 +158,18 @@ class TestMainDefaults(unittest.TestCase):
         self.assertIn("No such file", err)
 
 
+class TestKexinitBannerScan(unittest.TestCase):
+    def test_pre_banner_lines_in_one_read_are_skipped_in_order(self):
+        # junk line, banner and packet all arrive in one recv: the scan must split on the FIRST newline
+        # (split, not rsplit), else the junk+banner text is taken as one line and the banner is lost
+        from test_contract import FakeSSH, kexinit
+        srv = FakeSSH([b"hello\r\nSSH-2.0-One\r\n" + kexinit()])
+        self.addCleanup(srv.close)
+        k = sa.ssh_kexinit("127.0.0.1", srv.port, 5)
+        self.assertEqual(k["banner"], "SSH-2.0-One")
+        self.assertEqual(k["hostkeyalgorithms"], ["ssh-ed25519"])
+
+
 class TestGetLiveConfig(unittest.TestCase):
     def fake(self, rc, out="", err=""):
         return mock.patch.object(sa.subprocess, "run", return_value=types.SimpleNamespace(
