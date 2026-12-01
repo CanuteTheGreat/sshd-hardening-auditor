@@ -1,7 +1,7 @@
 {
  "id": "sshd-hardening-auditor",
  "last_full": "2026-11-27",
- "sha": "31d7270de3e3b757d2972127c4c552921c5043f4",
+ "sha": "c5aeacefea904b5bceb0b1f1a940cdb63d74a958",
  "survivors": [
   "sshd_audit.x__algorithm_lists__mutmut_16",
   "sshd_audit.x__expand_includes__mutmut_10",
