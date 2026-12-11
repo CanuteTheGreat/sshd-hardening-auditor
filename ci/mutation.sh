@@ -107,7 +107,19 @@ EOF
   # shellcheck disable=SC2086
   ulimit -d "$DATA_KB"
   echo "MUTATION: per-process data cap $((DATA_KB / 1024)) MiB ($CHILDREN children)"
-  mutmut run --max-children "$CHILDREN" $NAMES > /tmp/mutmut.log 2>&1 || { tail -c 4000 /tmp/mutmut.log; exit 1; }
+  # one retry when mutmut dies while generating the mutants, before running any (run 115, 2026-12-11:
+  # FileNotFoundError mutants/sshd_audit.py.meta out of the generation worker pool, 6 s in; the same
+  # code and the same command ran clean on rw-man-03, 1612 mutants, 93%). A real failure of the
+  # run itself (after generation) is not retried.
+  if ! mutmut run --max-children "$CHILDREN" $NAMES > /tmp/mutmut.log 2>&1; then
+    if grep -q "Generating mutants" /tmp/mutmut.log && ! grep -q "mutations/second" /tmp/mutmut.log; then
+      echo "MUTATION: mutant generation failed, retrying once"; tail -c 2000 /tmp/mutmut.log
+      rm -rf mutants
+      mutmut run --max-children "$CHILDREN" $NAMES > /tmp/mutmut.log 2>&1 || { tail -c 4000 /tmp/mutmut.log; exit 1; }
+    else
+      tail -c 4000 /tmp/mutmut.log; exit 1
+    fi
+  fi
   mutmut export-cicd-stats >/dev/null
   rc=0
   if [ "$MODE" = full ]; then
