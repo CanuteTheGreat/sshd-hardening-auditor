@@ -2,6 +2,27 @@
 
 All notable changes. Versions are git tags; each tag has a Forgejo release with checksums.
 
+## 2.1.0 - 2026-12-29
+
+- Command-line standard (errant.solutions CLI standard): `--help` is at most 80 columns and has the sections
+  Target, Output, Failing, Network, Examples and Exit codes; the title "sshd-audit" is gone from the help
+  (the command is `sshd-hardening-auditor`).
+- Download name is the command name: `sshd-hardening-auditor.py` (README, help, docs); the old name `sshd_audit.py`
+  redirects.
+- `--timeout SECONDS` is listed under Network (default 10, unchanged); it must be a number above 0.
+- `--fail-on` unchanged (`high|medium|low|never`, default `high`, no aliases; same exit codes as 2.0.0).
+- Every error is one line, `sshd-hardening-auditor: error: <what> (<what to do>)`, instead of `ERROR -- ...`;
+  an unexpected error is `unexpected <Type>: <message>` in the same style (exit 3). An unreachable `--remote`
+  server or an unreadable config is still exit 2; for the unreachable server a stderr line
+  `exit 2 (legacy: unreachable target)` is added. Legacy codes are removed in the next major version,
+  not before 2027-07-01.
+- A mistyped option or choice says `did you mean ...?`; option abbreviations (`--fail` for `--fail-on`) are an error.
+- `--remote` with something that is not HOST[:PORT] (e.g. a non-numeric port) is a usage error with a clear message.
+- Changed: running with no arguments now prints the help on stderr and exits 2 (it used to audit
+  `/etc/ssh/sshd_config`). Any non-empty argument list works as before, so `sshd-hardening-auditor /etc/ssh/sshd_config`
+  or `sshd-hardening-auditor --live` are unchanged.
+- Tests: new `tests/test_cli_standard.py` and `tests/conformance_fixture.py`.
+
 ## 2.0.0 - 2026-11-23
 
 - Shared CLI contract (docs/CLI-CONTRACT.md): exit 0 clean, 1 findings, 2 usage/input error, 3 unexpected internal

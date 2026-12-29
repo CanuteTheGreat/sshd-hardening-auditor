@@ -19,13 +19,14 @@ instead — one Python file, stdlib only, works on any box with Python 3.8+.
 
 ```sh
 pipx install git+https://git.canutethegreat.com/CanuteTheGreat/sshd-hardening-auditor.git        # latest release branch; puts `sshd-hardening-auditor` on PATH
-pipx install git+https://git.canutethegreat.com/CanuteTheGreat/sshd-hardening-auditor.git@v2.0.0  # a pinned release
+pipx install git+https://git.canutethegreat.com/CanuteTheGreat/sshd-hardening-auditor.git@v2.1.0  # a pinned release
 brew install canutethegreat/errant-tools/sshd-hardening-auditor   # after: brew tap canutethegreat/errant-tools https://git.canutethegreat.com/CanuteTheGreat/homebrew-errant-tools
 scoop install errant-tools/sshd-hardening-auditor                 # after: scoop bucket add errant-tools https://git.canutethegreat.com/CanuteTheGreat/scoop-errant-tools
 ```
 
 Or download the single file (stdlib-only Python 3.8+) and run it directly:
-`curl -fsSLO https://errant.solutions/downloads/sshd_audit.py && python3 sshd_audit.py --help`.
+`curl -fsSLO https://errant.solutions/downloads/sshd-hardening-auditor.py && python3 sshd-hardening-auditor.py --help`.
+The download is named like the command: `sshd-hardening-auditor.py` (the old name `sshd_audit.py` redirects).
 Every [release](https://git.canutethegreat.com/CanuteTheGreat/sshd-hardening-auditor/releases) has a changelog, the wheel, the sdist and a `SHA256SUMS` file.
 The checksums are signed (`SHA256SUMS.asc`). Verify: `gpg --verify SHA256SUMS.asc SHA256SUMS` (key: https://errant.solutions/signing-key.asc, fingerprint `5439 3549 39B9 C055 2A68  E9BB E323 A6A3 AC0A 6506`, also in `keys/release-signing.asc`).
 Not on PyPI yet, so plain `pipx install sshd-hardening-auditor` doesn't work until it's published there.
@@ -33,9 +34,9 @@ Not on PyPI yet, so plain `pipx install sshd-hardening-auditor` doesn't work unt
 ## Usage
 
 ```bash
-sshd-hardening-auditor /etc/ssh/sshd_config      # a config file (the default path)
+sshd-hardening-auditor /etc/ssh/sshd_config      # a config file
 sudo sshd-hardening-auditor --live               # the effective config from `sshd -T`
-sshd-hardening-auditor --remote host.example.com # what a running server offers on the wire (port 22)
+sshd-hardening-auditor --remote host.example.com --timeout 5 # what a running server offers on the wire (port 22)
 sshd-hardening-auditor --remote 10.0.0.5:2222 --json
 sshd-hardening-auditor --fail-on medium sshd_config   # CI gate: exit 1 on MEDIUM or worse
 sshd-hardening-auditor --html report.html sshd_config
@@ -101,7 +102,21 @@ Exit codes (same convention as every Errant Solutions tool):
 | 0 | no failed check at or above `--fail-on` (default `high`) |
 | 1 | at least one failed check at or above `--fail-on` |
 | 2 | usage or input error: bad arguments, the config couldn't be read, `sshd -T` couldn't run, or the remote server couldn't be reached (legacy: these cases were always 2 and stay 2) |
-| 3 | an unexpected internal error (message on stderr, never a traceback) |
+| 3 | an unexpected internal error (one `error:` line on stderr, never a traceback) |
+
+`--fail-on high|medium|low|never` (default `high`) sets the lowest severity of a failed check that
+makes the exit code 1; `never` always exits 0 for findings. The values are the same as before 2.1.0
+and there are no aliases: the default `high` gives exactly the exit codes of 2.0.0. When `--remote`
+cannot reach the server (or the server does not answer with a valid SSH key exchange), the tool exits 2
+for existing scripts and prints one extra stderr line, `exit 2 (legacy: unreachable target)`. Legacy
+codes are removed in the next major version, not before 2027-07-01.
+
+`--timeout SECONDS` (default 10) limits the `--remote` connection and each read from the server.
+
+Running the tool with no arguments prints the help on stderr and exits 2 (before 2.1.0 it audited
+`/etc/ssh/sshd_config`; give the path, or any option such as `--live`, to audit). Every error is one line,
+`sshd-hardening-auditor: error: <what happened> (<what to do>)`, and a mistyped option or value gets a
+`did you mean` hint; option names cannot be abbreviated.
 
 Each finding includes the current value, the expected value, and a one-line
 rationale — so it doubles as a mini security-training doc for whoever reads the
@@ -117,7 +132,7 @@ The JSON Schema is [schema/sshd-hardening-auditor.schema.json](schema/sshd-harde
 errors on stderr and files from `--html` and `--fix FILE` remain. Errors always go to stderr.
 
 Example: `sshd-hardening-auditor --json --no-file-checks sshd_config` prints
-`{"schema_version": 1, "tool": "sshd-hardening-auditor", "version": "2.0.0", "exit_code": 1, "results": [...]}`.
+`{"schema_version": 1, "tool": "sshd-hardening-auditor", "version": "2.1.0", "exit_code": 1, "results": [...]}`.
 
 ## CI integration example
 

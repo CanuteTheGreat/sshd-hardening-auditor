@@ -122,7 +122,7 @@ class TestFix(unittest.TestCase):
             open(p, "w").write(self.BAD)
             rc, _, err = run(["--no-file-checks", "--fix", os.path.join(d, "no", "such", "f"), p])
             self.assertEqual(rc, 2)
-            self.assertIn("ERROR", err)
+            self.assertIn("sshd-hardening-auditor: error: cannot write --fix file", err)
 
 
 if __name__ == "__main__":

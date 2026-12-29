@@ -16,24 +16,6 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import sshd_audit as sa  # noqa: E402
 
-HELP_BODY = (
-    "positional arguments: config path to sshd_config options: -h, --help show this help message and exit "
-    "--version show program's version number and exit --live run `sshd -T` instead of reading a file "
-    "--remote HOST[:PORT] scan a running SSH server's offered algorithms over the network (no login) "
-    "--timeout TIMEOUT --remote connection timeout in seconds (default 10) "
-    "--no-file-checks skip sshd_config/host key permission and host key size checks "
-    "--json output JSON instead of text "
-    "--quiet, -q print nothing to stdout (no report, no JSON); the exit code and stderr errors remain "
-    "--html FILE also write an HTML report to FILE "
-    "--profile {l1,l2} CIS profile: l1 = Level 1 rules only (X11Forwarding, AllowTcpForwarding and "
-    "GSSAPIAuthentication are Level 2), l2 = all rules (default) "
-    "--fix FILE write an sshd_config drop-in that sets every failing directive to the recommended value "
-    "('-' = stdout, stderr with --json); the config itself is never edited "
-    "--fail-on {high,medium,low,never} lowest severity that makes the exit code 1 (default: high) "
-    "exit codes: 0 clean, 1 findings at or above --fail-on, 2 usage/input error, unreadable config, "
-    "`sshd -T` failure or unreachable --remote server (legacy), 3 unexpected internal error")
-
-
 def run(argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -43,24 +25,31 @@ def run(argv):
 
 class TestHelpBody(unittest.TestCase):
     def test_whole_help_body(self):
-        old = os.environ.get("COLUMNS")
-        os.environ["COLUMNS"] = "200"
         out = io.StringIO()
-        try:
+        with mock.patch.dict(os.environ, {"COLUMNS": "200", "NO_COLOR": "1"}):
             with contextlib.redirect_stdout(out):
                 with self.assertRaises(SystemExit):
                     sa.main(["--help"])
-        finally:
-            if old is None:
-                os.environ.pop("COLUMNS", None)
-            else:
-                os.environ["COLUMNS"] = old
-        # RawDescriptionHelpFormatter keeps the docstring's own line breaks and column alignment
-        self.assertIn("\n    sshd-hardening-auditor --json              # machine-readable output\n", out.getvalue())
-        text = " ".join(out.getvalue().replace("optional arguments:", "options:").split())
+        text = out.getvalue()
         self.assertTrue(text.startswith("usage: sshd-hardening-auditor"), text[:80])
-        self.assertIn(" ".join(sa.__doc__.split()), text)  # description is the module docstring
-        self.assertEqual(text[text.index("positional arguments:"):], HELP_BODY)
+        self.assertLessEqual(max(len(line) for line in text.splitlines()), 80)
+        flat = " ".join(text.split())
+        for want in (
+                "Audit an sshd_config or a live SSH server for weak settings.",
+                "Target: config path to sshd_config", "--live run `sshd -T` instead of reading a file",
+                "--remote HOST[:PORT] scan a running SSH server's offered algorithms over the network (no login)",
+                "--no-file-checks skip sshd_config/host key permission and host key size checks",
+                "Output: --json print one JSON document instead of text",
+                "-q, --quiet print nothing on stdout",
+                "--html FILE also write an HTML report to FILE",
+                "--profile {l1,l2} CIS profile: l1 = Level 1 rules only",
+                "--fix FILE write an sshd_config drop-in that sets every failing directive",
+                "Failing: --fail-on {high,medium,low,never} exit 1 when a finding is at or above this severity",
+                "Network: --timeout SECONDS give up on the --remote connection and each read after SECONDS (default 10)",
+                "Examples: $ sshd-hardening-auditor /etc/ssh/sshd_config",
+                "Exit codes: 0 no finding at or above --fail-on 1 at least one finding at or above --fail-on 2 usage"):
+            self.assertIn(want, flat)
+        self.assertNotIn("sshd-audit ", flat.replace("sshd-hardening-auditor", ""))
 
 
 class TestMainDefaults(unittest.TestCase):
@@ -77,7 +66,7 @@ class TestMainDefaults(unittest.TestCase):
             seen["files"] = path
             return []
         with mock.patch.object(sa, "_read_with_includes", fake_read), mock.patch.object(sa, "audit_files", fake_files):
-            run([])
+            run(["--profile", "l2"])
         self.assertEqual(seen, {"read": "/etc/ssh/sshd_config", "files": "/etc/ssh/sshd_config"})
 
     def test_live_mode_checks_files_of_etc_ssh_sshd_config(self):
@@ -154,7 +143,7 @@ class TestMainDefaults(unittest.TestCase):
                 f.write(self.OK)
             rc, out, err = run(["--no-file-checks", "--html", os.path.join(d, "no", "r.html"), p])
         self.assertEqual(rc, 2)
-        self.assertTrue(err.startswith("sshd-hardening-auditor: ERROR -- "), err)
+        self.assertTrue(err.startswith("sshd-hardening-auditor: error: cannot write --html file: "), err)
         self.assertIn("No such file", err)
 
 

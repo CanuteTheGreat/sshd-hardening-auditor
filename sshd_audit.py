@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-sshd-audit — SSH server hardening auditor
-==========================================
+sshd-hardening-auditor: audit SSH server hardening
+===================================================
 
 Audits an sshd_config, a server's effective config via `sshd -T`, or what a
 live SSH server actually offers on the wire (--remote host[:port]) against CIS
@@ -9,31 +9,15 @@ Benchmark / NIST-aligned SSH hardening recommendations: auth settings, the key
 exchange / host key / cipher / MAC algorithms (SHA-1, CBC, 64-bit MACs,
 encrypt-and-MAC, NIST curves, no post-quantum KEX, Terrapin CVE-2023-48795),
 host key sizes and file permissions.
-No third-party dependencies — stdlib only, works anywhere Python 3.8+ runs.
-
-Usage:
-    sshd-hardening-auditor [path/to/sshd_config]
-    sshd-hardening-auditor --live              # runs `sshd -T` locally (needs sudo)
-    sshd-hardening-auditor --remote host[:port] # reads the server's KEXINIT, no login
-    sshd-hardening-auditor --profile l1        # CIS Level 1 rules only (default l2 = all)
-    sshd-hardening-auditor --fix fix.conf      # write a drop-in that fixes the failing directives
-    sshd-hardening-auditor --json              # machine-readable output
-    sshd-hardening-auditor --html report.html
-
-Exit codes: 0 if no finding at or above --fail-on (default: high), 1 otherwise
-(CI-friendly), 2 if arguments are bad, the config can't be read, `sshd -T`
-can't run or the remote server can't be reached (legacy: these were always 2),
-3 on an unexpected internal error.
---json prints one object (schema_version, tool, version, exit_code, results);
---quiet/-q prints nothing to stdout. See docs/CLI-CONTRACT.md.
+No third-party dependencies, stdlib only, works anywhere Python 3.8+ runs.
 
 Parsing follows sshd's own rules: `Include` files are expanded in place,
 the FIRST value of a directive wins, and settings inside `Match` blocks
-don't override the global ones.
+don't override the global ones. See README.md and docs/CLI-CONTRACT.md.
 
 Copyright (c) 2026 Errant Solutions. MIT licensed (see LICENSE).
 """
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 import argparse
 import glob
@@ -702,49 +686,303 @@ def parse_remote(spec):
 
 SCHEMA_VERSION = 1
 TOOL = "sshd-hardening-auditor"
-EPILOG = ("exit codes: 0 clean, 1 findings at or above --fail-on, 2 usage/input error, unreadable config, "
-          "`sshd -T` failure or unreachable --remote server (legacy), 3 unexpected internal error")
+ERRANT_CLI_INFO = {  # read by ci/gen_tools_table.py and ci/conformance.py (docs/CLI-STANDARD.md)
+    "network": True,
+    "unreachable_exit": 2,
+    "fail_on_aliases": {},
+    "legacy_flags": [],
+    "no_fail_on": None,
+}
+
+EXAMPLES = """\
+Examples:
+  $ sshd-hardening-auditor /etc/ssh/sshd_config
+  $ sudo sshd-hardening-auditor --live --fail-on medium
+  $ sshd-hardening-auditor --remote server.example.com:22 --timeout 5
+  $ sshd-hardening-auditor --json --fix fix.conf sshd_config
+
+Exit codes:
+  0  no finding at or above --fail-on
+  1  at least one finding at or above --fail-on
+  2  usage or input error: bad arguments, a config that cannot be read,
+     `sshd -T` failing, or a --remote server that cannot be reached (legacy
+     code, removed in the next major version; a stderr line says so)
+  3  unexpected error
+"""
+
+
+def build_parser():
+    ap = ErrantParser(
+        prog=TOOL,
+        description="Audit an sshd_config or a live SSH server for weak settings.",
+        epilog=EXAMPLES)
+    ap.add_argument("--version", action="version", version="%(prog)s " + __version__)
+    tgt = ap.add_argument_group("Target")
+    tgt.add_argument("config", nargs="?", default="/etc/ssh/sshd_config",
+                     help="path to sshd_config (default /etc/ssh/sshd_config when other options are given)")
+    tgt.add_argument("--live", action="store_true", help="run `sshd -T` instead of reading a file (needs root)")
+    tgt.add_argument("--remote", metavar="HOST[:PORT]",
+                     help="scan a running SSH server's offered algorithms over the network (no login)")
+    tgt.add_argument("--profile", choices=list(PROFILES), default="l2",
+                     help="CIS profile: l1 = Level 1 rules only (X11Forwarding, AllowTcpForwarding and "
+                          "GSSAPIAuthentication are Level 2), l2 = all rules (default)")
+    tgt.add_argument("--no-file-checks", action="store_true",
+                     help="skip sshd_config/host key permission and host key size checks")
+    out = ap.add_argument_group("Output")
+    out.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    out.add_argument("-q", "--quiet", action="store_true",
+                     help="print nothing on stdout; the exit code (and errors on stderr) are the result")
+    out.add_argument("--html", metavar="FILE", help="also write an HTML report to FILE")
+    out.add_argument("--fix", metavar="FILE",
+                     help="write an sshd_config drop-in that sets every failing directive to the recommended "
+                          "value ('-' = stdout, stderr with --json); the config itself is never edited")
+    fail = ap.add_argument_group("Failing")
+    errant_add_fail_on(fail, "high", what="a finding",
+                       extra="Severity is HIGH, MEDIUM or LOW, shown in brackets in the report.")
+    net = ap.add_argument_group("Network")
+    errant_add_timeout(net, 10, what="the --remote connection and each read")
+    return ap
+
+
+# BEGIN errant_cli
+# Shared command-line block of the Errant Solutions free tools (stdlib only, Python 3.8+).
+# Source of truth: errant-solutions-web/ci/errant_cli.py. It is vendored between the BEGIN/END markers
+# into every single-file tool by ci/sync-errant-cli.py: do not edit the copy in a tool, edit the source
+# and run the sync. Standard: errant-solutions-web/docs/CLI-STANDARD.md.
+import argparse as _ec_argparse
+import difflib as _ec_difflib
+import os as _ec_os
+import re as _ec_re
+import shutil as _ec_shutil
+import sys as _ec_sys
+import textwrap as _ec_textwrap
+
+ERRANT_CLI_VERSION = 1
+ERRANT_HELP_COLUMNS = 80
+ERRANT_FAIL_ON = ("high", "medium", "low", "never")
+
+
+def errant_error(prog, what, todo):
+    """The one error style: `<command>: error: <what> (<what to do>)` on stderr. Returns the line."""
+    line = "%s: error: %s (%s)" % (prog, what, todo)
+    print(line, file=_ec_sys.stderr)
+    return line
+
+
+def errant_selftest():
+    """Call first thing in main(): ERRANT_SELFTEST_CRASH=1 forces an unexpected error, so exit code 3 is testable."""
+    if _ec_os.environ.get("ERRANT_SELFTEST_CRASH"):
+        raise RuntimeError("forced by ERRANT_SELFTEST_CRASH")
+
+
+def errant_unexpected(prog, exc):
+    """The one line for an unexpected error (no traceback); returns the exit code 3."""
+    errant_error(prog, "unexpected %s: %s" % (type(exc).__name__, exc),
+                 "this is a bug in %s, please report it at https://errant.solutions/contact.html" % prog)
+    return 3
+
+
+def errant_legacy_exit(code, reason):
+    """One stderr line for an exit code kept for existing scripts, e.g. `exit 2 (legacy: unreachable target)`."""
+    print("exit %d (legacy: %s)" % (code, reason), file=_ec_sys.stderr)
+
+
+def errant_positive_seconds(text):
+    try:
+        value = float(text)
+    except ValueError:
+        value = 0.0
+    if not value > 0 or value != value or value == float("inf"):
+        raise _ec_argparse.ArgumentTypeError("must be a number of seconds above 0, e.g. 10")
+    return value
+
+
+def errant_add_timeout(parser, default=10.0, what="each network request"):
+    """`--timeout SECONDS` for every tool that talks to the network."""
+    return parser.add_argument("--timeout", type=errant_positive_seconds, default=default, metavar="SECONDS",
+                               help="give up on %s after SECONDS (default %g)" % (what, default))
+
+
+def errant_add_fail_on(parser, default, aliases=None, what="a finding", extra=""):
+    """The one `--fail-on` flag: high|medium|low|never. `aliases` maps a legacy value onto one of them
+    (accepted, documented in --help, same exit code as before). Read it with errant_fail_on(args.fail_on, aliases)."""
+    aliases = dict(aliases or {})
+    note = ""
+    if aliases:
+        note = " Also accepted: %s." % ", ".join("%s (= %s)" % (k, v) for k, v in sorted(aliases.items()))
+    return parser.add_argument(
+        "--fail-on", choices=list(ERRANT_FAIL_ON) + sorted(aliases), default=default,
+        metavar="{%s}" % ",".join(ERRANT_FAIL_ON),
+        help="exit 1 when %s is at or above this severity; never = always exit 0 for findings "
+             "(default %s).%s%s" % (what, default, note, (" " + extra) if extra else ""))
+
+
+def errant_fail_on(value, aliases=None):
+    """Map an accepted alias onto high|medium|low|never."""
+    return (aliases or {}).get(value, value)
+
+
+def errant_severity_reaches(severity, fail_on):
+    """True when `severity` (high|medium|low, any case) is at or above the canonical `fail_on` threshold."""
+    if fail_on == "never":
+        return False
+    order = {"low": 1, "medium": 2, "high": 3}
+    return order.get(str(severity).lower(), 0) >= order[fail_on]
+
+
+class ErrantFormatter(_ec_argparse.RawDescriptionHelpFormatter):
+    """Help at most 80 columns wide, whatever the terminal says; description and epilog are wrapped per
+    paragraph (a paragraph with an indented line, such as `Examples:` or `Exit codes:` blocks, is kept as written); a long {a,b,c} choice list is
+    shown as the option's name in the usage and spelled out in its help text."""
+
+    def __init__(self, prog, indent_increment=2, max_help_position=24, width=None):
+        if width is None:
+            width = min(_ec_shutil.get_terminal_size().columns, ERRANT_HELP_COLUMNS) - 2
+        super().__init__(prog, indent_increment, max_help_position, width)
+
+    def _fill_text(self, text, width, indent):
+        out = []
+        for para in _ec_re.split(r"\n\s*\n", text.strip("\n")):
+            lines = para.split("\n")
+            if lines[0][:1] in (" ", "\t", "$") or any(ln[:1] in (" ", "\t") for ln in lines[1:]):
+                out.append("\n".join(indent + ln if ln.strip() else ln for ln in lines))
+            else:
+                out.append(_ec_textwrap.fill(" ".join(p.strip() for p in lines), max(width, 20), initial_indent=indent,
+                                             subsequent_indent=indent, break_long_words=False, break_on_hyphens=False))
+        return "\n\n".join(out)
+
+    @staticmethod
+    def _long_choices(action):
+        return (action.metavar is None and action.choices is not None
+                and len(",".join(str(c) for c in action.choices)) > 24)
+
+    def _metavar_formatter(self, action, default_metavar):
+        if self._long_choices(action):
+            name = action.dest.upper() if action.option_strings else action.dest
+            return lambda tuple_size: (name,) * tuple_size
+        return super()._metavar_formatter(action, default_metavar)
+
+    def _get_help_string(self, action):
+        text = action.help or ""
+        if self._long_choices(action):
+            text += " (one of: %s)" % ", ".join(str(c) for c in action.choices)
+        return text
+
+
+class ErrantParser(_ec_argparse.ArgumentParser):
+    """argparse with the Errant standard behaviour: no abbreviations, did-you-mean for flags and choices,
+    help on stderr and exit 2 when nothing (or a required argument) is given, errors in the one style
+    `<command>: error: <what> (<what to do>)`, exit code 2 for every usage error."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("allow_abbrev", False)
+        kwargs.setdefault("formatter_class", ErrantFormatter)
+        self._ec_help_on_empty = kwargs.pop("help_on_empty", True)
+        super().__init__(*args, **kwargs)
+
+    # -- helpers -------------------------------------------------------------------------------------------
+    def _ec_flags(self):
+        return sorted(f for a in self._actions for f in a.option_strings if f.startswith("--"))
+
+    def _ec_known(self):
+        return {f for a in self._actions for f in a.option_strings}
+
+    def _ec_hint(self):
+        return "run `%s --help`" % self.prog
+
+    def fail(self, what, todo=None):
+        """Usage error from tool code: `<command>: error: <what> (<todo>)`, exit 2."""
+        errant_error(self.prog, what, todo or self._ec_hint())
+        _ec_sys.exit(2)
+
+    def _ec_check_flags(self, args):
+        """Unknown flags are reported first (before a missing required argument hides them)."""
+        known = self._ec_known()
+        for tok in args:
+            if tok == "--":
+                return
+            if not tok.startswith("-") or tok == "-" or _ec_re.match(r"^-\d", tok):
+                continue
+            name = tok.split("=", 1)[0] if tok.startswith("--") else tok[:2]
+            if name in known:
+                continue
+            near = [f for f in self._ec_flags() if name.startswith("--") and f.startswith(name)][:3]  # an abbreviation
+            near = near or _ec_difflib.get_close_matches(name, self._ec_flags(), n=2, cutoff=0.6)
+            todo = ("did you mean %s? run `%s --help` for all options" % (" or ".join(near), self.prog)
+                    if near else self._ec_hint() + " for the options")
+            self.fail("unknown option %s" % name, todo)
+
+    # -- argparse hooks ------------------------------------------------------------------------------------
+    def parse_known_args(self, args=None, namespace=None):
+        argv = list(_ec_sys.argv[1:] if args is None else args)
+        if not argv and self._ec_help_on_empty and self.prefix_chars:
+            self.print_help(_ec_sys.stderr)
+            _ec_sys.exit(2)
+        self._ec_check_flags(argv)
+        return super().parse_known_args(argv, namespace)
+
+    def error(self, message):
+        m = _ec_re.match(r"the following arguments are required: (.*)$", message)
+        if m:
+            self.print_help(_ec_sys.stderr)
+            print(file=_ec_sys.stderr)
+            self.fail("missing required argument: %s" % m.group(1), "see the usage above")
+        m = _ec_re.match(r"unrecognized arguments: (.*)$", message)
+        if m:
+            self.fail("unexpected argument %s" % m.group(1).split()[0], self._ec_hint())
+        m = _ec_re.match(r"argument (.+?): invalid choice: '?(.*?)'? \(choose from (.*)\)$", message)
+        if m:
+            names, bad, shown = m.groups()
+            choices = [c.strip().strip("'") for c in shown.split(", ")]
+            near = _ec_difflib.get_close_matches(bad, choices, n=2, cutoff=0.5)
+            near = near or [c for c in choices if c.lower() == bad.lower()]
+            lead = "did you mean %s? " % " or ".join("'%s'" % n for n in near) if near else ""
+            self.fail("invalid value '%s' for %s" % (bad, names.split("/")[0]),
+                      "%schoose from %s" % (lead, ", ".join(choices)))
+        m = _ec_re.match(r"argument (.+?): expected (one argument|at least one argument|\d+ arguments?)$", message)
+        if m:
+            self.fail("%s needs a value" % m.group(1).split("/")[0], "for example `%s %s VALUE`; %s"
+                      % (self.prog, m.group(1).split("/")[0], self._ec_hint()))
+        m = _ec_re.match(r"argument (.+?): invalid (int|float|\w+) value: '?(.*?)'?$", message)
+        if m:
+            kind = {"int": "a whole number", "float": "a number"}.get(m.group(2), "a " + m.group(2))
+            self.fail("invalid value '%s' for %s" % (m.group(3), m.group(1).split("/")[0]), "expected " + kind)
+        m = _ec_re.match(r"argument (.+?): (.*)$", message)
+        if m:
+            self.fail("%s: %s" % (m.group(1).split("/")[0], m.group(2)), self._ec_hint())
+        self.fail(message, self._ec_hint())
+# END errant_cli
 
 
 def main(argv=None):
     """Run the CLI; an unexpected exception is exit 3 with a message on stderr, never a traceback."""
     try:
+        errant_selftest()
         return _main(argv)
     except Exception as e:  # noqa: BLE001 - contract: never exit 1 (findings) from a crash
-        print(f"{TOOL}: ERROR -- unexpected {type(e).__name__}: {e}", file=sys.stderr)
-        return 3
+        return errant_unexpected(TOOL, e)
 
 
 def _main(argv=None):
-    ap = argparse.ArgumentParser(prog="sshd-hardening-auditor", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EPILOG)
-    ap.add_argument("--version", action="version", version="%(prog)s " + __version__)
-    ap.add_argument("config", nargs="?", default="/etc/ssh/sshd_config", help="path to sshd_config")
-    ap.add_argument("--live", action="store_true", help="run `sshd -T` instead of reading a file")
-    ap.add_argument("--remote", metavar="HOST[:PORT]",
-                    help="scan a running SSH server's offered algorithms over the network (no login)")
-    ap.add_argument("--timeout", type=float, default=10, help="--remote connection timeout in seconds (default 10)")
-    ap.add_argument("--no-file-checks", action="store_true",
-                    help="skip sshd_config/host key permission and host key size checks")
-    ap.add_argument("--json", action="store_true", help="output JSON instead of text")
-    ap.add_argument("--quiet", "-q", action="store_true",
-                    help="print nothing to stdout (no report, no JSON); the exit code and stderr errors remain")
-    ap.add_argument("--html", metavar="FILE", help="also write an HTML report to FILE")
-    ap.add_argument("--profile", choices=list(PROFILES), default="l2",
-                    help="CIS profile: l1 = Level 1 rules only (X11Forwarding, AllowTcpForwarding and "
-                         "GSSAPIAuthentication are Level 2), l2 = all rules (default)")
-    ap.add_argument("--fix", metavar="FILE",
-                    help="write an sshd_config drop-in that sets every failing directive to the recommended "
-                         "value ('-' = stdout, stderr with --json); the config itself is never edited")
-    ap.add_argument("--fail-on", choices=["high", "medium", "low", "never"], default="high",
-                    help="lowest severity that makes the exit code 1 (default: high)")
+    ap = build_parser()
     args = ap.parse_args(argv)
 
     banner = None
+    remote = None
+    if args.remote:
+        try:
+            remote = parse_remote(args.remote)
+        except ValueError:
+            ap.fail("--remote '%s' is not HOST[:PORT]" % args.remote, "write it like server.example.com:22")
     try:
-        if args.remote:
-            host, port = parse_remote(args.remote)
-            banner, results = audit_remote(host, port, args.timeout)
+        if remote:
+            try:
+                banner, results = audit_remote(remote[0], remote[1], args.timeout)
+            except (ValueError, OSError):
+                errant_error(TOOL, "cannot scan %s: %s" % (args.remote, sys.exc_info()[1]),
+                             "check the host and port, that sshd listens there, and --timeout")
+                errant_legacy_exit(2, "unreachable target")
+                return 2  # legacy: an unreachable server was always 2
         else:
             if args.live:
                 text = get_live_config()
@@ -757,15 +995,15 @@ def _main(argv=None):
             if not args.no_file_checks:
                 results.extend(audit_files(path, cfg))
     except (ValueError, OSError, RuntimeError) as e:
-        print(f"{TOOL}: ERROR -- {e}", file=sys.stderr)
-        return 2  # legacy: unreadable config, `sshd -T` failure and unreachable server were always 2
+        errant_error(TOOL, str(e), "check the path and its permissions; --live needs sshd installed and root")
+        return 2  # legacy: unreadable config and `sshd -T` failure were always 2
 
     if args.html:
         try:
             with open(args.html, "w") as f:
                 f.write(render_html(results))
         except OSError as e:
-            print(f"{TOOL}: ERROR -- {e}", file=sys.stderr)
+            errant_error(TOOL, "cannot write --html file: %s" % e, "check the directory exists and is writable")
             return 2
 
     snippet = fix_snippet(results) if args.fix else None
@@ -774,13 +1012,14 @@ def _main(argv=None):
             with open(args.fix, "w") as f:
                 f.write(snippet)
         except OSError as e:
-            print(f"{TOOL}: ERROR -- {e}", file=sys.stderr)
+            errant_error(TOOL, "cannot write --fix file: %s" % e, "check the directory exists and is writable")
             return 2
 
-    if args.fail_on == "never":
+    fail_on = errant_fail_on(args.fail_on)
+    if fail_on == "never":
         code = 0
     else:
-        gate = SEVERITY_ORDER[args.fail_on.upper()]
+        gate = SEVERITY_ORDER[fail_on.upper()]
         code = 1 if any(not r["pass"] and SEVERITY_ORDER[r["severity"]] <= gate for r in results) else 0
 
     if args.json:

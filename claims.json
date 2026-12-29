@@ -132,6 +132,17 @@
    ]
   },
   {
+   "id": "timeout",
+   "text": "`--timeout SECONDS` (default 10) limits the `--remote` connection and each read from the server.",
+   "tests": [
+    "tests/test_cli_standard.py::TestTimeout::test_timeout_limits_the_remote_read",
+    "tests/test_cli_standard.py::TestTimeout::test_timeout_value_is_checked"
+   ],
+   "flags": [
+    "--timeout"
+   ]
+  },
+  {
    "id": "rationale",
    "text": "Each finding includes the current value, the expected value, and a one-line\nrationale",
    "tests": [
@@ -179,7 +190,7 @@
   },
   {
    "id": "install-download",
-   "text": "https://errant.solutions/downloads/sshd_audit.py",
+   "text": "https://errant.solutions/downloads/sshd-hardening-auditor.py",
    "tests": [
     "ci/install-channels.sh#https://errant.solutions/downloads/$FILE"
    ]

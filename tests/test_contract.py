@@ -132,7 +132,11 @@ class TestKexinitReader(Base):
                 srv = self.serve(*chunks)
                 p = run("--remote", "127.0.0.1:%d" % srv.port, "--timeout", "5")
                 self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-                self.assertEqual(p.stderr.strip(), "sshd-hardening-auditor: ERROR -- " + want)
+                lines = p.stderr.strip().split("\n")
+                self.assertEqual(len(lines), 2, p.stderr)
+                self.assertTrue(lines[0].startswith("sshd-hardening-auditor: error: cannot scan 127.0.0.1:"), lines[0])
+                self.assertIn(": " + want + " (", lines[0])
+                self.assertEqual(lines[1], "exit 2 (legacy: unreachable target)")
                 self.assertEqual(p.stdout, "")
 
 
@@ -202,7 +206,8 @@ class TestParseRemote(unittest.TestCase):
         self.assertEqual(sshd_audit.parse_remote("host.test"), ("host.test", 22))
         p = run("--remote", "host.test:notaport")
         self.assertEqual(p.returncode, 2)
-        self.assertIn("ERROR -- invalid literal for int()", p.stderr)
+        self.assertIn("sshd-hardening-auditor: error: --remote 'host.test:notaport' is not HOST[:PORT]", p.stderr)
+        self.assertNotIn("legacy", p.stderr)
 
 
 RESULTS = [

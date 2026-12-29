@@ -135,7 +135,7 @@ class TestFixCli(unittest.TestCase):
             p = self._cfg(d)
             rc, out, err = run(["--no-file-checks", "--fix", os.path.join(d, "no", "f"), p])
         self.assertEqual(rc, 2)
-        self.assertTrue(err.startswith("sshd-hardening-auditor: ERROR -- "), err)
+        self.assertTrue(err.startswith("sshd-hardening-auditor: error: cannot write --fix file: "), err)
 
     def test_default_profile_is_l2(self):
         with tempfile.TemporaryDirectory() as d:

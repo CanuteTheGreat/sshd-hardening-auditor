@@ -223,7 +223,7 @@ class TestOutputs(Base):
     def test_missing_file_is_usage_error(self):
         p = run(os.path.join(self.tmp, "nope"))
         self.assertEqual(p.returncode, 2)
-        self.assertIn("ERROR", p.stderr)
+        self.assertIn("sshd-hardening-auditor: error:", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
     def test_help(self):
@@ -410,7 +410,8 @@ class TestRemoteScan(Base):
     def test_unreachable_is_exit_2(self):
         p = run("--remote", "127.0.0.1:%d" % free_port(), "--timeout", "2")
         self.assertEqual(p.returncode, 2)
-        self.assertIn("ERROR", p.stderr)
+        self.assertIn("sshd-hardening-auditor: error: cannot scan", p.stderr)
+        self.assertIn("exit 2 (legacy: unreachable target)", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
 

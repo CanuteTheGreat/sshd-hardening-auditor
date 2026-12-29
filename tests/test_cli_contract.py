@@ -58,11 +58,12 @@ class TestCliContract(unittest.TestCase):
             self.assertTrue(err)
         rc, out, err = run_cli(TOOL, [os.path.join(self.tmp, "missing")])
         self.assertEqual((rc, out), (2, ""))
-        self.assertIn("ERROR", err)
+        self.assertIn("sshd-hardening-auditor: error:", err)
         # legacy: unreachable --remote server is 2 (closed localhost port)
         rc, out, err = run_cli(TOOL, ["--remote", "127.0.0.1:%d" % free_port(), "--timeout", "2", "--json"])
         self.assertEqual((rc, out), (2, ""))
-        self.assertIn("ERROR", err)
+        self.assertIn("sshd-hardening-auditor: error: cannot scan", err)
+        self.assertIn("exit 2 (legacy: unreachable target)", err)
         self.assertNotIn("Traceback", err)
         # unwritable --html path is an input error too
         rc, out, err = run_cli(TOOL, ["--no-file-checks", "--html", os.path.join(self.tmp, "no", "r.html"),
@@ -96,7 +97,7 @@ class TestCliContract(unittest.TestCase):
         self.assertIn("PermitRootLogin", err)  # the --fix snippet went to stderr
         rc, out, err = run_cli(TOOL, ["--json", os.path.join(self.tmp, "missing")])
         self.assertEqual((rc, out), (2, ""))
-        self.assertIn("ERROR", err)
+        self.assertIn("sshd-hardening-auditor: error:", err)
 
     def test_quiet_prints_nothing_but_keeps_exit_code_and_files(self):
         for flag in ("--quiet", "-q"):
@@ -114,7 +115,7 @@ class TestCliContract(unittest.TestCase):
         self.assertEqual((rc, out), (1, ""))
         rc, out, err = run_cli(TOOL, ["-q", os.path.join(self.tmp, "missing")])
         self.assertEqual((rc, out), (2, ""))
-        self.assertIn("ERROR", err)
+        self.assertIn("sshd-hardening-auditor: error:", err)
 
     def test_text_output_still_printed_without_quiet(self):
         rc, out, err = run_cli(TOOL, ["--no-file-checks", self.cfg(BAD)])
