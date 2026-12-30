@@ -1,7 +1,7 @@
 {
  "id": "sshd-hardening-auditor",
  "last_full": "2026-12-25",
- "sha": "81aec2a96dcc456eea04bc823d5cab589b633b62",
+ "sha": "0c3fea0d19467b07f5e1156ce897cd24d982da9d",
  "survivors": [
   "sshd_audit.x__algorithm_lists__mutmut_16",
   "sshd_audit.x__expand_includes__mutmut_10",
@@ -12,6 +12,8 @@
   "sshd_audit.x__main__mutmut_146",
   "sshd_audit.x__main__mutmut_186",
   "sshd_audit.x__main__mutmut_191",
+  "sshd_audit.x__main__mutmut_4",
+  "sshd_audit.x__main__mutmut_5",
   "sshd_audit.x__rsa_bits_from_pub__mutmut_31",
   "sshd_audit.x__seconds__mutmut_14",
   "sshd_audit.x__seconds__mutmut_4",
@@ -40,6 +42,10 @@
   "sshd_audit.x_audit_remote__mutmut_67",
   "sshd_audit.x_audit_remote__mutmut_8",
   "sshd_audit.x_audit_remote__mutmut_86",
+  "sshd_audit.x_build_parser__mutmut_173",
+  "sshd_audit.x_build_parser__mutmut_191",
+  "sshd_audit.x_errant_positive_seconds__mutmut_14",
+  "sshd_audit.x_errant_severity_reaches__mutmut_14",
   "sshd_audit.x_fix_snippet__mutmut_52",
   "sshd_audit.x_fix_snippet__mutmut_53",
   "sshd_audit.x_fix_snippet__mutmut_54",
@@ -116,6 +122,17 @@
   "sshd_audit.x_ssh_kexinit__mutmut_79",
   "sshd_audit.x_ssh_kexinit__mutmut_81",
   "sshd_audit.x_ssh_kexinit__mutmut_82",
-  "sshd_audit.x_ssh_kexinit__mutmut_92"
+  "sshd_audit.x_ssh_kexinit__mutmut_92",
+  "sshd_audit.x\u01c1ErrantFormatter\u01c1_fill_text__mutmut_37",
+  "sshd_audit.x\u01c1ErrantFormatter\u01c1_fill_text__mutmut_38",
+  "sshd_audit.x\u01c1ErrantParser\u01c1_ec_check_flags__mutmut_23",
+  "sshd_audit.x\u01c1ErrantParser\u01c1_ec_check_flags__mutmut_26",
+  "sshd_audit.x\u01c1ErrantParser\u01c1_ec_check_flags__mutmut_48",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_175",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_177",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_189",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_191",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_29",
+  "sshd_audit.x\u01c1ErrantParser\u01c1error__mutmut_31"
  ]
 }
