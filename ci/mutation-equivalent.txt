@@ -1,0 +1,6 @@
+# Proven-equivalent mutants of sshd_audit.py (read by ci/mutation-incremental.py gate with ci/mutation-equivalent*.txt).
+# Format: <mutmut key> # reason. Do not add one without proving no user can see a difference.
+sshd_audit.x__main__mutmut_4 # banner = "" instead of None: banner is only tested for truth (`if banner`) and only set by audit_remote
+sshd_audit.x__main__mutmut_5 # remote = "" instead of None: remote is only tested for truth (`if remote`) and only set from parse_remote
+sshd_audit.x_build_parser__mutmut_173 # errant_add_fail_on without what="a finding": "a finding" is that parameter's default
+sshd_audit.x_build_parser__mutmut_191 # errant_add_timeout(net, what=...) without the 10: the helper's default is 10.0, equal to 10 and printed "(default 10)" either way
